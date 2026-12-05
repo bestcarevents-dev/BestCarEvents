@@ -363,16 +363,13 @@ export default function PostDetailPage() {
           const postOwnerId = p?.author?.id;
           const postTitle = p?.title || 'your post';
           if (postOwnerId && postOwnerId !== currentUser.uid) {
-            const userSnap = await getDoc(doc(db, 'users', postOwnerId));
-            const ownerEmail = (userSnap.data() as any)?.email;
             const actorName = authorName || 'Someone';
-            if (ownerEmail) {
-              fetch('/api/emails/forum-activity', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ to: ownerEmail, postTitle, actorName, kind: 'comment', preview: newComment.slice(0, 200) })
-              }).catch(() => {});
-            }
+            // The server looks up the author's email from the post
+            fetch('/api/emails/forum-activity', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ postId, actorName, kind: 'comment', preview: newComment.slice(0, 200) })
+            }).catch(() => {});
           }
         } catch {}
 
@@ -428,16 +425,13 @@ export default function PostDetailPage() {
           const postOwnerId = p?.author?.id;
           const postTitle = p?.title || 'your post';
           if (postOwnerId && postOwnerId !== currentUser.uid) {
-            const userSnap = await getDoc(doc(db, 'users', postOwnerId));
-            const ownerEmail = (userSnap.data() as any)?.email;
             const actorName = authorName || 'Someone';
-            if (ownerEmail) {
-              fetch('/api/emails/forum-activity', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ to: ownerEmail, postTitle, actorName, kind: 'reply', preview: replyContent.slice(0, 200) })
-              }).catch(() => {});
-            }
+            // The server looks up the author's email from the post
+            fetch('/api/emails/forum-activity', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ postId, actorName, kind: 'reply', preview: replyContent.slice(0, 200) })
+            }).catch(() => {});
           }
         } catch {}
 

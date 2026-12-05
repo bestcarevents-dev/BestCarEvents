@@ -279,11 +279,11 @@ export default function AdvertisePage() {
       const res = await fetch('/api/payment/paypal-capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: data.orderID }),
+        body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
       });
       const captureData = await res.json();
       if (captureData.success) {
-        await handleBannerPostPayment();
+        await handleBannerPostPayment(true);
         return Promise.resolve();
       } else {
         throw new Error(captureData.error || 'Payment capture failed');
@@ -324,13 +324,13 @@ export default function AdvertisePage() {
     );
   }
   // Post-payment handler
-  const handleBannerPostPayment = async () => {
+  const handleBannerPostPayment = async (creditedByServer: boolean = false) => {
     if (!bannerPaymentModal.type) return;
     const db = getFirestore(app);
     let quotaField = '';
     if (bannerPaymentModal.type === 'homepage') quotaField = 'homepageBannerRemaining';
     if (bannerPaymentModal.type === 'category') quotaField = 'categoryBannerRemaining';
-    await updateDoc(doc(db, "users", currentUser!.uid), {
+    if (!creditedByServer) await updateDoc(doc(db, "users", currentUser!.uid), {
       [quotaField]: (userDoc?.[quotaField] || 0) + 1
     });
     setUserDoc((prev: any) => prev ? {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getFirestore, collection, getDocs, query, where, doc, updateDoc, getDoc } from "firebase/firestore";
+import { getFirestore, collection, getDocs, query, where, doc, updateDoc, getDoc, runTransaction } from "firebase/firestore";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { app } from "@/lib/firebase";
 import { useRouter } from "next/navigation";
@@ -204,30 +204,28 @@ export default function MyAdsPage() {
     try {
       const db = getFirestore(app);
       
-      // Update the ad with banner type and isHomepage
-      await updateDoc(doc(db, "partnerAds", ad.id), { 
-        bannerType: adType,
-        isHomepage: adType === 'homepage'
+      // Spend one banner credit and place the ad in a single transaction
+      const creditKey = adType === 'homepage' ? 'homepageBannerRemaining' : 'categoryBannerRemaining';
+      const userRef = doc(db, "users", currentUser!.uid);
+      const placed = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(userRef);
+        const available = Number(snap.exists() ? (snap.data() as any)[creditKey] : 0);
+        if (!Number.isFinite(available) || available < 1) return false;
+        tx.update(userRef, { [creditKey]: Math.floor(available) - 1 });
+        tx.update(doc(db, "partnerAds", ad.id), {
+          bannerType: adType,
+          isHomepage: adType === 'homepage'
+        });
+        return true;
       });
-      
-      // Decrease the user's credits
-      if (adType === 'homepage') {
-        await updateDoc(doc(db, "users", currentUser!.uid), {
-          homepageBannerRemaining: (userDoc?.homepageBannerRemaining || 0) - 1
-        });
-        setUserDoc((prev: any) => prev ? {
-          ...prev,
-          homepageBannerRemaining: (prev.homepageBannerRemaining || 0) - 1
-        } : null);
-      } else {
-        await updateDoc(doc(db, "users", currentUser!.uid), {
-          categoryBannerRemaining: (userDoc?.categoryBannerRemaining || 0) - 1
-        });
-        setUserDoc((prev: any) => prev ? {
-          ...prev,
-          categoryBannerRemaining: (prev.categoryBannerRemaining || 0) - 1
-        } : null);
+      if (!placed) {
+        toast({ title: "No banner credit", description: "You don't have a banner credit for this placement.", variant: "destructive" });
+        return;
       }
+      setUserDoc((prev: any) => prev ? {
+        ...prev,
+        [creditKey]: Math.max(0, (Number(prev[creditKey]) || 0) - 1)
+      } : null);
       
       // Update local state
       setAds(prev => prev.map(a => a.id === ad.id ? { 
@@ -339,11 +337,11 @@ export default function MyAdsPage() {
       const res = await fetch('/api/payment/paypal-capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: data.orderID }),
+        body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
       });
       const captureData = await res.json();
       if (captureData.success) {
-        await handleBannerPostPayment();
+        await handleBannerPostPayment(true);
         return Promise.resolve();
       } else {
         throw new Error(captureData.error || 'Payment capture failed');
@@ -387,12 +385,12 @@ export default function MyAdsPage() {
   }
 
   // Post-payment handler
-  const handleBannerPostPayment = async () => {
+  const handleBannerPostPayment = async (creditedByServer: boolean = false) => {
     if (!bannerPaymentModal.type) return;
     const db = getFirestore(app);
     // Increment the user's Credit
     if (bannerPaymentModal.type === 'homepage') {
-      await updateDoc(doc(db, "users", currentUser!.uid), {
+      if (!creditedByServer) await updateDoc(doc(db, "users", currentUser!.uid), {
         homepageBannerRemaining: (userDoc?.homepageBannerRemaining || 0) + 1
       });
       setUserDoc((prev: any) => prev ? {
@@ -400,7 +398,7 @@ export default function MyAdsPage() {
         homepageBannerRemaining: (prev.homepageBannerRemaining || 0) + 1
       } : null);
     } else {
-      await updateDoc(doc(db, "users", currentUser!.uid), {
+      if (!creditedByServer) await updateDoc(doc(db, "users", currentUser!.uid), {
         categoryBannerRemaining: (userDoc?.categoryBannerRemaining || 0) + 1
       });
       setUserDoc((prev: any) => prev ? {

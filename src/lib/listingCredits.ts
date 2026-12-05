@@ -1,4 +1,4 @@
-import { doc, runTransaction, type Firestore } from "firebase/firestore";
+import { doc, runTransaction, type DocumentReference, type Firestore } from "firebase/firestore";
 
 export type ListingCreditKey = "standardListingRemaining" | "featuredListingRemaining";
 
@@ -17,14 +17,18 @@ export function hasListingCredit(userDoc: any, key: ListingCreditKey): boolean {
 }
 
 /**
- * Atomically takes one credit from the user's doc, re-reading the server value
- * so stale client state, missing fields or double clicks can't create credit.
- * Returns false (and changes nothing) when no credit is available.
+ * Spends one credit and features the listing in a single transaction,
+ * re-reading the server value so stale client state, missing fields or double
+ * clicks can't create credit. Firestore rules check that the credit drops by
+ * exactly one in the same write that sets `featured`. Returns false (and
+ * changes nothing) when no credit is available.
  */
 export async function consumeListingCredit(
   db: Firestore,
   uid: string,
-  key: ListingCreditKey
+  key: ListingCreditKey,
+  listingRef: DocumentReference,
+  featureData: Record<string, any>
 ): Promise<boolean> {
   const userRef = doc(db, "users", uid);
   return runTransaction(db, async (tx) => {
@@ -32,6 +36,7 @@ export async function consumeListingCredit(
     const available = listingCreditCount(snap.exists() ? snap.data() : null, key);
     if (available <= 0) return false;
     tx.update(userRef, { [key]: available - 1 });
+    tx.update(listingRef, featureData);
     return true;
   });
 }

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/firebase';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { adminDb } from '@/lib/server/payments';
 
 type ReqBody = {
   couponCode?: string;
@@ -15,18 +14,19 @@ export async function POST(req: NextRequest) {
     if (!couponCode || !category) {
       return NextResponse.json({ valid: false, reason: 'Missing couponCode or category' }, { status: 400 });
     }
-    const couponsRef = collection(db, 'coupons');
-    const q = query(couponsRef, where('code', '==', couponCode.toUpperCase()), where('active', '==', true));
-    const snap = await getDocs(q);
+    const snap = await adminDb().collection('coupons')
+      .where('code', '==', couponCode.toUpperCase())
+      .where('active', '==', true)
+      .limit(1).get();
     if (snap.empty) {
       return NextResponse.json({ valid: false, reason: 'Invalid coupon' }, { status: 200 });
     }
     const docData = snap.docs[0].data() as any;
     const now = Date.now();
-    if (docData.startsAt && now < (docData.startsAt.seconds ? docData.startsAt.seconds * 1000 : Date.parse(docData.startsAt))) {
+    if (docData.startsAt && now < (typeof docData.startsAt.toMillis === 'function' ? docData.startsAt.toMillis() : Date.parse(docData.startsAt))) {
       return NextResponse.json({ valid: false, reason: 'Coupon not started' }, { status: 200 });
     }
-    if (docData.expiresAt && now > (docData.expiresAt.seconds ? docData.expiresAt.seconds * 1000 : Date.parse(docData.expiresAt))) {
+    if (docData.expiresAt && now > (typeof docData.expiresAt.toMillis === 'function' ? docData.expiresAt.toMillis() : Date.parse(docData.expiresAt))) {
       return NextResponse.json({ valid: false, reason: 'Coupon expired' }, { status: 200 });
     }
     const categories: string[] = Array.isArray(docData.categories) ? docData.categories : [];

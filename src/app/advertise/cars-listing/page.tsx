@@ -250,20 +250,19 @@ export default function CarsListingPage() {
       featureEnd = new Date(now.getTime() + (365 * 24 * 60 * 60 * 1000)); // 1 year
     }
 
-    // Take one credit atomically (re-reads the server value) before featuring
-    const creditTaken = await consumeListingCredit(db, currentUser!.uid, selectedFeatureType === 'featured' ? 'featuredListingRemaining' : 'standardListingRemaining');
+    // Spend one credit and feature the listing in one transaction
+    const creditTaken = await consumeListingCredit(db, currentUser!.uid, selectedFeatureType === 'featured' ? 'featuredListingRemaining' : 'standardListingRemaining', doc(db, col, id), {
+      featured: true,
+      feature_type: selectedFeatureType,
+      feature_start: featureStart,
+      feature_end: featureEnd,
+    });
     if (!creditTaken) {
       alert(`You don't have enough ${selectedFeatureType === 'featured' ? 'Featured' : 'Standard'} Listing Credit remaining.`);
       setAdvertiseLoading(false);
       return;
     }
 
-    await updateDoc(doc(db, col, id), { 
-      featured: true,
-      feature_type: selectedFeatureType,
-      feature_start: featureStart,
-      feature_end: featureEnd
-    });
     
     // Decrement the user's Credit
     if (selectedFeatureType === 'standard') {
@@ -711,16 +710,13 @@ export default function CarsListingPage() {
                           const res = await fetch('/api/payment/paypal-capture', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ orderId: data.orderID }),
+                            body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
                           });
                           const captureData = await res.json();
                           if (captureData.success) {
                             // Update Firestore and local state
                             const db = getFirestore(app);
                             const quotaField = `cars_${creditSelectedTier.key}`;
-                            await updateDoc(doc(db, "users", currentUser!.uid), {
-                              [quotaField]: (userDoc?.[quotaField] || 0) + 1
-                            });
                             setUserDoc((prev: any) => prev ? {
                               ...prev,
                               [quotaField]: (prev[quotaField] || 0) + 1

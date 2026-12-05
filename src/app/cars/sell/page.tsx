@@ -1285,16 +1285,13 @@ export default function SellCarPage() {
                           const res = await fetch('/api/payment/paypal-capture', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ orderId: data.orderID }),
+                            body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
                           });
                           const captureData = await res.json();
                           if (captureData.success) {
                             // Update Firestore and local state
                             const db = getFirestore(app);
                             const quotaField = `cars_${creditSelectedTier.key}`;
-                            await updateDoc(doc(db, "users", currentUser!.uid), {
-                              [quotaField]: (userDoc?.[quotaField] || 0) + 1
-                            });
                             setUserDoc((prev: any) => prev ? {
                               ...prev,
                               [quotaField]: (prev[quotaField] || 0) + 1

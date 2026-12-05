@@ -1,0 +1,262 @@
+rules_version = '2';
+
+// BestCarEvents Firestore rules.
+// Server code (API routes, sitemap, [id] layouts, translation cache) uses the
+// Firebase Admin SDK, which bypasses these rules. Everything here governs the
+// browser. Payments credit users only through the server.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function authEmail() { return signedIn() && request.auth.token.email != null ? request.auth.token.email : ''; }
+    function userPath(id) { return /databases/$(database)/documents/users/$(id); }
+    function isAdmin() {
+      return signedIn() && exists(userPath(uid()))
+        && get(userPath(uid())).data.get('userType', '') == 'admin';
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function onlyChanges(keys) { return changed().hasOnly(keys); }
+
+    // Credits a user may spend (decrease) but never add.
+    function creditKeys() {
+      return ['standardListingRemaining', 'featuredListingRemaining',
+              'homepageBannerRemaining', 'categoryBannerRemaining',
+              'premiumNewsletterRemaining', 'standardNewsletterRemaining',
+              'cars_basicListing', 'cars_enhancedListing', 'cars_premiumListing',
+              'cars_exclusiveBanner', 'cars_newsletterFeature', 'cars_auctionListing'];
+    }
+    // Fields only admins / the server may set on a user doc.
+    function lockedUserKeys() {
+      return ['userType', 'email', 'goldPackage', 'silverPackage',
+              'partnerGoldPackage', 'partnerSilverPackage', 'goldPartner',
+              'silverPartner', 'partnerStart', 'partnerEnd'];
+    }
+    function creditSpendOk(k) {
+      return !(k in changed()) || (
+        k in request.resource.data
+        && request.resource.data[k] is number
+        && request.resource.data[k] >= 0
+        && request.resource.data[k] < resource.data.get(k, 0)
+      );
+    }
+    function allCreditSpendsOk() {
+      return creditSpendOk('standardListingRemaining') && creditSpendOk('featuredListingRemaining')
+        && creditSpendOk('homepageBannerRemaining') && creditSpendOk('categoryBannerRemaining')
+        && creditSpendOk('premiumNewsletterRemaining') && creditSpendOk('standardNewsletterRemaining')
+        && creditSpendOk('cars_basicListing') && creditSpendOk('cars_enhancedListing')
+        && creditSpendOk('cars_premiumListing') && creditSpendOk('cars_exclusiveBanner')
+        && creditSpendOk('cars_newsletterFeature') && creditSpendOk('cars_auctionListing');
+    }
+    // In the same write (batch/transaction), the caller's credit `key` drops by exactly one.
+    function spendsOneCredit(key) {
+      return get(userPath(uid())).data.get(key, 0) >= 1
+        && getAfter(userPath(uid())).data.get(key, 0) == get(userPath(uid())).data.get(key, 0) - 1;
+    }
+
+    // ---------- users ----------
+    match /users/{userId} {
+      allow get: if signedIn() && (uid() == userId || isAdmin());
+      // Admin panel checks its own role with where('email', '==', <own email>).
+      allow list: if isAdmin() || (signedIn() && resource.data.email == authEmail());
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.get('userType', 'regular') == 'regular'
+        && request.resource.data.get('email', authEmail()) == authEmail()
+        && !request.resource.data.keys().hasAny(creditKeys())
+        && !request.resource.data.keys().hasAny(['goldPackage', 'silverPackage', 'partnerGoldPackage',
+             'partnerSilverPackage', 'goldPartner', 'silverPartner', 'partnerStart', 'partnerEnd']);
+      allow update: if isAdmin() || (
+        signedIn() && uid() == userId
+        && !changed().hasAny(lockedUserKeys())
+        && allCreditSpendsOk()
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---------- listings ----------
+    function isOwner() {
+      return signedIn() && (
+        resource.data.get('uploadedByUserId', '') == uid()
+        || resource.data.get('userId', '') == uid()
+        || (authEmail() != '' && resource.data.get('uploadedByUserEmail', '') == authEmail())
+      );
+    }
+    function featureKeys() { return ['featured', 'feature_type', 'feature_start', 'feature_end']; }
+    function protectedListingKeys() {
+      return ['featured', 'feature_type', 'feature_start', 'feature_end', 'status', 'listing_type',
+              'uploadedByUserId', 'uploadedByUserEmail', 'userId', 'userEmail', 'attendees'];
+    }
+    // Owner features a listing by spending a matching credit in the same transaction.
+    function ownerFeaturesWithCredit() {
+      let d = request.resource.data;
+      let isFeatured = d.get('feature_type', '') == 'featured';
+      let maxDays = isFeatured ? 366 : 31;
+      return isOwner()
+        && changed().hasOnly(featureKeys())
+        && d.featured == true
+        && d.feature_type in ['standard', 'featured']
+        && d.feature_end is timestamp
+        && d.feature_end <= request.time + duration.value(maxDays, 'd')
+        && spendsOneCredit(isFeatured ? 'featuredListingRemaining' : 'standardListingRemaining');
+    }
+    function ownerEditOk() {
+      return isOwner() && !changed().hasAny(protectedListingKeys());
+    }
+    function ownerDeactivateOk() {
+      return isOwner() && onlyChanges(['deactivated']) && request.resource.data.deactivated == true;
+    }
+
+    match /events/{id} {
+      allow read: if true;
+      // Events are published directly by the signed-in host.
+      allow create: if signedIn()
+        && request.resource.data.uploadedByUserId == uid()
+        && !request.resource.data.keys().hasAny(['featured', 'feature_type', 'feature_start', 'feature_end', 'attendees'])
+        || isAdmin();
+      allow update: if isAdmin() || ownerFeaturesWithCredit() || ownerEditOk() || ownerDeactivateOk()
+        // Any signed-in visitor may register themselves as an attendee.
+        || (signedIn() && onlyChanges(['attendees'])
+            && request.resource.data.attendees.hasAll(resource.data.get('attendees', []))
+            && request.resource.data.attendees.size() == resource.data.get('attendees', []).size() + 1
+            && request.resource.data.attendees.toSet().difference(resource.data.get('attendees', []).toSet())
+                 == [{'uid': uid(), 'email': authEmail()}].toSet());
+      allow delete: if isAdmin();
+    }
+
+    match /{col}/{id} {
+      // cars, auctions, clubs, hotels, others: created by admins when approving a pending submission.
+      allow read: if col in ['cars', 'auctions', 'clubs', 'hotels', 'others'];
+      allow create, delete: if col in ['cars', 'auctions', 'clubs', 'hotels', 'others'] && isAdmin();
+      allow update: if col in ['cars', 'auctions', 'clubs', 'hotels', 'others']
+        && (isAdmin() || ownerFeaturesWithCredit() || ownerEditOk() || ownerDeactivateOk());
+    }
+
+    // ---------- submissions awaiting approval ----------
+    match /{col}/{id} {
+      allow create: if col in ['pendingCars', 'pendingAuctions', 'pendingClubs', 'pendingHotels', 'pendingOthers', 'pendingEvents']
+        && request.resource.data.get('status', 'pending') == 'pending'
+        && !request.resource.data.keys().hasAny(['featured', 'feature_type', 'feature_start', 'feature_end'])
+        && (
+          // owner fields must be the caller (or empty for logged-out submissions)
+          (request.resource.data.get('uploadedByUserId', null) == null || (signedIn() && request.resource.data.uploadedByUserId == uid()))
+          && (request.resource.data.get('userId', null) == null || (signedIn() && request.resource.data.userId == uid()))
+        );
+      allow read, update, delete: if col in ['pendingCars', 'pendingAuctions', 'pendingClubs', 'pendingHotels', 'pendingOthers', 'pendingEvents', 'pendingPartners']
+        && isAdmin();
+    }
+    match /pendingPartners/{id} {
+      allow create: if signedIn() && request.resource.data.uploadedByUserId == uid();
+    }
+
+    // ---------- partners & ads ----------
+    match /partners/{id} {
+      allow read: if true;
+      // Only users who bought a partner package (set by the payment server) can publish a partner page.
+      allow create: if isAdmin() || (signedIn()
+        && request.resource.data.uploadedByUserId == uid()
+        && (get(userPath(uid())).data.get('goldPartner', false) == true
+            || get(userPath(uid())).data.get('silverPartner', false) == true));
+      allow update, delete: if isAdmin();
+    }
+
+    match /partnerAds/{id} {
+      allow read: if true;
+      allow create: if isAdmin() || (signedIn()
+        && request.resource.data.uploadedByUserId == uid()
+        && !request.resource.data.keys().hasAny(['bannerType', 'isHomepage', 'page']));
+      allow update: if isAdmin()
+        // placing the ad spends a banner credit in the same transaction
+        || (isOwner() && onlyChanges(['bannerType', 'isHomepage'])
+            && request.resource.data.bannerType in ['homepage', 'category']
+            && request.resource.data.isHomepage == (request.resource.data.bannerType == 'homepage')
+            && spendsOneCredit(request.resource.data.bannerType == 'homepage' ? 'homepageBannerRemaining' : 'categoryBannerRemaining'))
+        // choosing the category page is only possible on an already-placed ad
+        || (isOwner() && onlyChanges(['page']) && resource.data.get('bannerType', null) != null)
+        || (isOwner() && !changed().hasAny(['bannerType', 'isHomepage', 'page', 'status',
+             'uploadedByUserId', 'uploadedByUserEmail']));
+      allow delete: if isAdmin();
+    }
+
+    match /newsletterrequests/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uploadedByUserEmail == authEmail());
+      allow create: if signedIn() && request.resource.data.uploadedByUserEmail == authEmail();
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------- forum ----------
+    match /forum_posts/{postId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.author.id == uid()
+        && request.resource.data.get('views', 0) == 0
+        && request.resource.data.get('likes', 0) == 0
+        && request.resource.data.get('replies', 0) == 0
+        && request.resource.data.get('featured', false) == false;
+      allow update: if isAdmin()
+        || (onlyChanges(['views']) && request.resource.data.views == resource.data.get('views', 0) + 1)
+        || (signedIn() && onlyChanges(['likes'])
+            && (request.resource.data.likes == resource.data.get('likes', 0) + 1
+                || request.resource.data.likes == resource.data.get('likes', 0) - 1))
+        || (signedIn() && onlyChanges(['replies']) && request.resource.data.replies == resource.data.get('replies', 0) + 1);
+      allow delete: if isAdmin();
+
+      match /likes/{likeUid} {
+        allow read: if signedIn();
+        allow create, delete: if signedIn() && likeUid == uid();
+      }
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if signedIn() && request.resource.data.author.id == uid();
+        allow update, delete: if isAdmin();
+        match /likes/{likeUid} {
+          allow read: if signedIn();
+          allow create, delete: if signedIn() && likeUid == uid();
+        }
+        match /replies/{replyId} {
+          allow read: if true;
+          allow create: if signedIn() && request.resource.data.author.id == uid();
+          allow update, delete: if isAdmin();
+        }
+      }
+    }
+
+    // ---------- inbound forms ----------
+    match /contactRequests/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['email', 'message', 'createdAt', 'name', 'subject', 'phone']);
+      allow read, update, delete: if isAdmin();
+    }
+    match /notifications/{id} {
+      allow create: if request.resource.data.type in ['event_request', 'car_request', 'auction_request',
+          'hotel_request', 'club_request', 'service_request', 'partner_request', 'newsletter_request', 'partner_ad_edit']
+        && request.resource.data.get('status', 'unread') == 'unread';
+      allow read, update, delete: if isAdmin();
+    }
+    // Newsletter sign-up: add your own email key, never read or remove others.
+    match /newsletter/subscribers {
+      allow read: if isAdmin();
+      allow create: if request.resource.data.size() == 1;
+      allow update: if isAdmin() || (
+        request.resource.data.keys().hasAll(resource.data.keys())
+        && changed().size() <= 1
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---------- public site content (admin-managed) ----------
+    match /{col}/{id} {
+      allow read: if col in ['interests', 'faqs', 'formPreferences', 'site', 'site_content', 'settings',
+        'gallery', 'gallery_location1', 'gallery_location2', 'gallery_events', 'gallery_auctions',
+        'gallery_hotels', 'gallery_clubs', 'gallery_cars'];
+      allow write: if col in ['interests', 'faqs', 'formPreferences', 'site', 'site_content', 'settings',
+        'gallery', 'gallery_location1', 'gallery_location2', 'gallery_events', 'gallery_auctions',
+        'gallery_hotels', 'gallery_clubs', 'gallery_cars'] && isAdmin();
+    }
+
+    // ---------- admin-only / server-only ----------
+    match /coupons/{id} { allow read, write: if isAdmin(); }
+    match /payments/{id} { allow read: if isAdmin(); }
+    match /paymentOrders/{id} { allow read: if isAdmin(); }
+  }
+}

@@ -238,20 +238,19 @@ export default function AuctionListingPage() {
         featureEnd = new Date(now.getTime() + (365 * 24 * 60 * 60 * 1000)); // 1 year
       }
 
-      // Take one credit atomically (re-reads the server value) before featuring
-      const creditTaken = await consumeListingCredit(db, currentUser!.uid, selectedFeatureType === 'featured' ? 'featuredListingRemaining' : 'standardListingRemaining');
+      // Spend one credit and feature the listing in one transaction
+      const creditTaken = await consumeListingCredit(db, currentUser!.uid, selectedFeatureType === 'featured' ? 'featuredListingRemaining' : 'standardListingRemaining', docRef, {
+      featured: true,
+      feature_type: selectedFeatureType,
+      feature_start: featureStart,
+      feature_end: featureEnd,
+    });
       if (!creditTaken) {
         alert(`You don't have enough ${selectedFeatureType === 'featured' ? 'Featured' : 'Standard'} Listing Credit remaining.`);
         setAdvertiseLoading(false);
         return;
       }
 
-      await updateDoc(docRef, { 
-        featured: true,
-        feature_type: selectedFeatureType,
-        feature_start: featureStart,
-        feature_end: featureEnd
-      });
       
       // Decrement the user's Credit
       if (selectedFeatureType === 'standard') {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getResendClient, getBrandedSender } from '@/lib/email/resend';
-import { db } from '@/lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { requireAdmin } from '@/lib/server/auth';
+import { adminDb } from '@/lib/server/payments';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,6 +10,10 @@ type SendMode = 'all' | 'test';
 
 export async function POST(req: NextRequest) {
   try {
+    // Only admins may send newsletters (this used to be callable by anyone).
+    if (!(await requireAdmin(req))) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     const { subject, html, mode, testEmail } = await req.json();
     if (!subject || !html) {
       return NextResponse.json({ error: 'Missing subject or html' }, { status: 400 });
@@ -22,8 +26,8 @@ export async function POST(req: NextRequest) {
       if (!testEmail) return NextResponse.json({ error: 'Missing testEmail for test mode' }, { status: 400 });
       recipients = [String(testEmail)];
     } else {
-      const subDoc = await getDoc(doc(db, 'newsletter', 'subscribers'));
-      if (subDoc.exists()) {
+      const subDoc = await adminDb().collection('newsletter').doc('subscribers').get();
+      if (subDoc.exists) {
         recipients = Object.keys(subDoc.data() || {}).filter((e) => /@/.test(e));
       }
       if (recipients.length === 0) {

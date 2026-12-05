@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getFirestore, doc, getDoc, collection, getDocs, query, where, updateDoc, increment } from "firebase/firestore";
 import { app } from "@/lib/firebase";
+import { getAuth } from "firebase/auth";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -451,7 +452,7 @@ export default function AdminNewsletterPage() {
                         const subject = 'BestCarEvents Newsletter';
                         const res = await fetch('/api/emails/newsletter-send', {
                           method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getAuth(app).currentUser?.getIdToken()}` },
                           body: JSON.stringify({ subject, html: newsletterHtml, mode: 'all' })
                         });
                         const json = await res.json();
@@ -472,7 +473,7 @@ export default function AdminNewsletterPage() {
                         const subject = 'BestCarEvents Newsletter (Test)';
                         const res = await fetch('/api/emails/newsletter-send', {
                           method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getAuth(app).currentUser?.getIdToken()}` },
                           body: JSON.stringify({ subject, html: newsletterHtml, mode: 'test', testEmail: email })
                         });
                         const json = await res.json();
