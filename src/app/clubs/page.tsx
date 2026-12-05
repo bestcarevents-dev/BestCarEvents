@@ -10,6 +10,7 @@ import { PlusCircle, Star } from "lucide-react";
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { getFirestore, collection, getDocs, query, orderBy } from "firebase/firestore";
 import { app } from "@/lib/firebase";
+import { isFeatureActive } from "@/lib/listingCredits";
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Globe, Users, Link as LinkIcon } from "lucide-react";
@@ -145,8 +146,8 @@ function ClubsPageContent() {
   }, [clubs, searchQuery, selectedCity, selectedCountry, selectedActivity, sortBy]);
 
   // Separate featured and regular clubs
-  const featuredClubs = filteredAndSortedClubs.filter(club => club.featured === true);
-  const regularClubs = filteredAndSortedClubs.filter(club => club.featured !== true);
+  const featuredClubs = filteredAndSortedClubs.filter(club => isFeatureActive(club));
+  const regularClubs = filteredAndSortedClubs.filter(club => !isFeatureActive(club));
 
   // Pagination logic
   const totalPages = Math.ceil(regularClubs.length / clubsPerPage);

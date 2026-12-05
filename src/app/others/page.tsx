@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useEffect, useState, Suspense } from "react";
 import { getFirestore, collection, getDocs } from "firebase/firestore";
 import { app } from "@/lib/firebase";
+import { isFeatureActive } from "@/lib/listingCredits";
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { getAuth, onAuthStateChanged, User } from 'firebase/auth';
 import PartnerAdRotator from '@/components/PartnerAdRotator';
@@ -31,6 +32,7 @@ interface ServiceCardProps {
   priceRange: string;
   imageUrls: string[];
   featured?: boolean;
+  feature_end?: any;
   rating?: number;
   contactInfo: string;
   coverageArea?: string;
@@ -168,6 +170,7 @@ function OthersPageContent() {
             priceRange: doc.data().priceRange,
             imageUrls: doc.data().imageUrls || [],
             featured: doc.data().featured,
+            feature_end: doc.data().feature_end,
             rating: doc.data().rating,
             contactInfo: doc.data().contactInfo,
             coverageArea: doc.data().coverageArea,
@@ -189,8 +192,8 @@ function OthersPageContent() {
     }, []);
 
     // Separate featured and regular services
-    const featuredServices = services.filter(service => service.featured === true);
-    const regularServices = services.filter(service => service.featured !== true);
+    const featuredServices = services.filter(service => isFeatureActive(service));
+    const regularServices = services.filter(service => !isFeatureActive(service));
 
     // Filter and sort services
     const filteredServices = regularServices.filter(service => {

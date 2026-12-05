@@ -358,11 +358,11 @@ export default function NewsletterMentionsPage() {
       const res = await fetch('/api/payment/paypal-capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: data.orderID }),
+        body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
       });
       const captureData = await res.json();
       if (captureData.success) {
-        await handlePostPayment();
+        await handlePostPayment(true);
         return Promise.resolve();
       } else {
         throw new Error(captureData.error || 'Payment capture failed');
@@ -376,12 +376,12 @@ export default function NewsletterMentionsPage() {
     setPaymentError('PayPal error: ' + (err?.message || 'Unknown error'));
   };
   // Post-payment handler
-  const handlePostPayment = async () => {
+  const handlePostPayment = async (creditedByServer: boolean = false) => {
     if (!selectedNewsletterType) return;
     const db = getFirestore(app);
     // Increment the user's Credit
     const quotaField = selectedNewsletterType === 'premium' ? 'premiumNewsletterRemaining' : 'standardNewsletterRemaining';
-    await updateDoc(doc(db, "users", currentUser!.uid), {
+    if (!creditedByServer) await updateDoc(doc(db, "users", currentUser!.uid), {
       [quotaField]: (userDoc?.[quotaField] || 0) + 1
     });
     setUserDoc((prev: UserDoc | null) => prev ? {

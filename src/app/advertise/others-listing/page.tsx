@@ -7,6 +7,7 @@ import { PlusCircle, Car, Star, Zap, Crown, Info, Settings, Eye, MoreHorizontal,
 import { useEffect, useState } from "react";
 import { getAuth, onAuthStateChanged, User } from "firebase/auth";
 import { getFirestore, collection, getDocs, query, where, doc, updateDoc, getDoc } from "firebase/firestore";
+import { consumeListingCredit, hasListingCredit, listingCreditCount } from "@/lib/listingCredits";
 import { app } from "@/lib/firebase";
 import {
   DropdownMenu,
@@ -159,12 +160,12 @@ export default function OthersListingPage() {
     const db = getFirestore(app);
     
     // Check if user has remaining Credit for the selected feature type
-    if (selectedFeatureType === 'standard' && (!userDoc || userDoc.standardListingRemaining <= 0)) {
+    if (selectedFeatureType === 'standard' && (!userDoc || !hasListingCredit(userDoc, 'standardListingRemaining'))) {
       alert("You don't have enough Standard Listing Credit remaining.");
       setAdvertiseLoading(false);
       return;
     }
-    if (selectedFeatureType === 'featured' && (!userDoc || userDoc.featuredListingRemaining <= 0)) {
+    if (selectedFeatureType === 'featured' && (!userDoc || !hasListingCredit(userDoc, 'featuredListingRemaining'))) {
       alert("You don't have enough Featured Listing Credit remaining.");
       setAdvertiseLoading(false);
       return;
@@ -181,6 +182,14 @@ export default function OthersListingPage() {
       featureEnd = new Date(now.getTime() + (365 * 24 * 60 * 60 * 1000)); // 1 year
     }
 
+    // Take one credit atomically (re-reads the server value) before featuring
+    const creditTaken = await consumeListingCredit(db, currentUser!.uid, selectedFeatureType === 'featured' ? 'featuredListingRemaining' : 'standardListingRemaining');
+    if (!creditTaken) {
+      alert(`You don't have enough ${selectedFeatureType === 'featured' ? 'Featured' : 'Standard'} Listing Credit remaining.`);
+      setAdvertiseLoading(false);
+      return;
+    }
+
     await updateDoc(doc(db, col, id), { 
       featured: true,
       feature_type: selectedFeatureType,
@@ -190,22 +199,16 @@ export default function OthersListingPage() {
     
     // Decrement the user's Credit
     if (selectedFeatureType === 'standard') {
-      await updateDoc(doc(db, "users", currentUser!.uid), {
-        standardListingRemaining: (userDoc?.standardListingRemaining || 0) - 1
-      });
       // Update local state immediately
       setUserDoc((prev: any) => prev ? {
         ...prev,
-        standardListingRemaining: (prev.standardListingRemaining || 0) - 1
+        standardListingRemaining: listingCreditCount(prev, 'standardListingRemaining') - 1
       } : null);
     } else {
-      await updateDoc(doc(db, "users", currentUser!.uid), {
-        featuredListingRemaining: (userDoc?.featuredListingRemaining || 0) - 1
-      });
       // Update local state immediately
       setUserDoc((prev: any) => prev ? {
         ...prev,
-        featuredListingRemaining: (prev.featuredListingRemaining || 0) - 1
+        featuredListingRemaining: listingCreditCount(prev, 'featuredListingRemaining') - 1
       } : null);
     }
     
@@ -316,11 +319,11 @@ export default function OthersListingPage() {
       const res = await fetch('/api/payment/paypal-capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: data.orderID }),
+        body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
       });
       const captureData = await res.json();
       if (captureData.success) {
-        await handlePostPayment();
+        await handlePostPayment(true);
         return Promise.resolve();
       } else {
         throw new Error(captureData.error || 'Payment capture failed');
@@ -361,12 +364,12 @@ export default function OthersListingPage() {
     );
   }
   // Post-payment handler
-  const handlePostPayment = async () => {
+  const handlePostPayment = async (creditedByServer: boolean = false) => {
     if (!paymentModal || !selectedFeatureType) return;
     const db = getFirestore(app);
     // Increment the user's Credit
     if (selectedFeatureType === 'standard') {
-      await updateDoc(doc(db, "users", currentUser!.uid), {
+      if (!creditedByServer) await updateDoc(doc(db, "users", currentUser!.uid), {
         standardListingRemaining: (userDoc?.standardListingRemaining || 0) + 1
       });
       setUserDoc((prev: any) => prev ? {
@@ -374,7 +377,7 @@ export default function OthersListingPage() {
         standardListingRemaining: (prev.standardListingRemaining || 0) + 1
       } : null);
     } else {
-      await updateDoc(doc(db, "users", currentUser!.uid), {
+      if (!creditedByServer) await updateDoc(doc(db, "users", currentUser!.uid), {
         featuredListingRemaining: (userDoc?.featuredListingRemaining || 0) + 1
       });
       setUserDoc((prev: any) => prev ? {
@@ -884,7 +887,7 @@ export default function OthersListingPage() {
                                   value="standard" 
                                   checked={selectedFeatureType === 'standard'} 
                                   onChange={() => setSelectedFeatureType('standard')}
-                                  disabled={!userDoc || userDoc.standardListingRemaining <= 0}
+                                  disabled={!userDoc || !hasListingCredit(userDoc, 'standardListingRemaining')}
                                 />
                                 <Label htmlFor="feature-standard" className="flex-1">
                                   <div className="font-medium">Standard Listing</div>
@@ -901,7 +904,7 @@ export default function OthersListingPage() {
                                   value="featured" 
                                   checked={selectedFeatureType === 'featured'} 
                                   onChange={() => setSelectedFeatureType('featured')}
-                                  disabled={!userDoc || userDoc.featuredListingRemaining <= 0}
+                                  disabled={!userDoc || !hasListingCredit(userDoc, 'featuredListingRemaining')}
                                 />
                                 <Label htmlFor="feature-featured" className="flex-1">
                                   <div className="font-medium">Featured (Premium) Listing</div>

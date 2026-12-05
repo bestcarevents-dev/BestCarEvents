@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { getFirestore, collection, getDocs, query, orderBy } from "firebase/firestore";
 import { app } from "@/lib/firebase";
+import { isFeatureActive } from "@/lib/listingCredits";
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { getAuth, onAuthStateChanged, User } from 'firebase/auth';
 import PartnerAdRotator from '@/components/PartnerAdRotator';
@@ -225,8 +226,8 @@ function EventsPageContent() {
     }, [countries, selectedCountry]);
 
     // Separate featured and regular events
-    const featuredEvents = filteredAndSortedEvents.filter(event => event.featured === true);
-    const regularEvents = filteredAndSortedEvents.filter(event => event.featured !== true);
+    const featuredEvents = filteredAndSortedEvents.filter(event => isFeatureActive(event));
+    const regularEvents = filteredAndSortedEvents.filter(event => !isFeatureActive(event));
 
     // Pagination logic
     const totalPages = Math.ceil(regularEvents.length / eventsPerPage);

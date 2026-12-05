@@ -6,6 +6,7 @@ import { ArrowRight, BadgeCheck, Trophy, Group, Clock, Star, Map, Shield, Packag
 import { useEffect, useState, useRef } from 'react';
 import { getFirestore, collection, getDocs, query, orderBy, limit } from "firebase/firestore";
 import { app } from "@/lib/firebase";
+import { isFeatureActive } from "@/lib/listingCredits";
 import HeroSlider from '@/components/hero-slider';
 import EventListItem from '@/components/event-list-item';
 import FeaturedCarCard from '@/components/featured-car-card';
@@ -779,8 +780,8 @@ const FeaturedEventsSection = ({ copy }: { copy: NonNullable<HomepageContent["fe
           });
 
         // Separate featured events and normal events
-        const featuredEvents = allEvents.filter(event => event.feature_type === "featured");
-        const normalEvents = allEvents.filter(event => event.feature_type !== "featured");
+        const featuredEvents = allEvents.filter(event => event.feature_type === "featured" && isFeatureActive(event));
+        const normalEvents = allEvents.filter(event => !(event.feature_type === "featured" && isFeatureActive(event)));
 
         let finalEvents: EventData[] = [];
 
@@ -1022,8 +1023,8 @@ const FeaturedAuctionsSection = ({ copy }: { copy: NonNullable<HomepageContent["
         });
 
         // Separate featured auctions and normal auctions
-        const featuredAuctions = nonPastAuctions.filter(auction => auction.featured === true);
-        const normalAuctions = nonPastAuctions.filter(auction => auction.featured !== true);
+        const featuredAuctions = nonPastAuctions.filter(auction => isFeatureActive(auction));
+        const normalAuctions = nonPastAuctions.filter(auction => !isFeatureActive(auction));
 
         let finalAuctions: AuctionData[] = [];
 

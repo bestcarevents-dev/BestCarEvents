@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { getFirestore, collection, getDocs, query, orderBy } from "firebase/firestore";
 import { app } from "@/lib/firebase";
+import { isFeatureActive } from "@/lib/listingCredits";
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { getAuth, onAuthStateChanged, User } from 'firebase/auth';
 import PartnerAdRotator from '@/components/PartnerAdRotator';
@@ -159,8 +160,8 @@ function AuctionsPageContent() {
   }, [auctions, searchQuery, selectedCity, selectedState, selectedCountry, selectedAuctionType, sortBy]);
 
   // Separate featured and regular auctions
-  const featuredAuctions = filteredAndSortedAuctions.filter(auction => auction.featured === true);
-  const regularAuctions = filteredAndSortedAuctions.filter(auction => auction.featured !== true);
+  const featuredAuctions = filteredAndSortedAuctions.filter(auction => isFeatureActive(auction));
+  const regularAuctions = filteredAndSortedAuctions.filter(auction => !isFeatureActive(auction));
 
   // Pagination logic
   const totalPages = Math.ceil(regularAuctions.length / auctionsPerPage);

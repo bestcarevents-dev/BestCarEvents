@@ -290,13 +290,13 @@ export default function CarsListingPage() {
       const res = await fetch('/api/payment/paypal-capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: data.orderID }),
+        body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
       });
       
       const captureData = await res.json();
       if (captureData.success) {
         // Update Firestore with car purchase
-        await handlePostPayment();
+        await handlePostPayment(true);
         toast({
           title: "Payment Successful",
           description: `Your payment for ${paymentModal?.name} has been processed.`,
@@ -327,7 +327,7 @@ export default function CarsListingPage() {
   };
 
   // Add handlePostPayment to update Firestore after payment
-  const handlePostPayment = async () => {
+  const handlePostPayment = async (creditedByServer: boolean = false) => {
     if (paymentModal?.type === 'tier' && paymentModal.name) {
       const db = getFirestore(app);
       const userRef = doc(db, "users", currentUser.uid);
@@ -351,7 +351,7 @@ export default function CarsListingPage() {
           fieldName = `cars_${paymentModal.name.toLowerCase().replace(/\s+/g, '')}`;
       }
       
-      await updateDoc(userRef, {
+      if (!creditedByServer) await updateDoc(userRef, {
         [fieldName]: (userDoc?.[fieldName] || 0) + 1
       });
       setUserDoc({ ...userDoc, [fieldName]: (userDoc?.[fieldName] || 0) + 1 });
@@ -372,7 +372,7 @@ export default function CarsListingPage() {
           fieldName = `cars_${paymentModal.name.toLowerCase().replace(/\s+/g, '')}`;
       }
       
-      await updateDoc(userRef, {
+      if (!creditedByServer) await updateDoc(userRef, {
         [fieldName]: (userDoc?.[fieldName] || 0) + 1
       });
       setUserDoc({ ...userDoc, [fieldName]: (userDoc?.[fieldName] || 0) + 1 });

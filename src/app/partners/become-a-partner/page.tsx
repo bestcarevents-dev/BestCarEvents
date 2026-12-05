@@ -218,7 +218,7 @@ export default function BecomePartnerPage() {
   };
 
   // Keep handlePostPayment only for PayPal
-  const handlePostPayment = async () => {
+  const handlePostPayment = async (creditedByServer: boolean = false) => {
     if (!selectedPackage || !currentUser) return;
     const userRef = doc(db, "users", currentUser.uid);
     let updates: any = {};
@@ -244,7 +244,7 @@ export default function BecomePartnerPage() {
         partnerEnd: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000), // 1 year from now
       };
     }
-    await updateDoc(userRef, updates);
+    if (!creditedByServer) await updateDoc(userRef, updates);
     setUserDoc({ ...userDoc, ...updates });
     setStep('form');
     setPaymentModal(false);
@@ -265,12 +265,16 @@ export default function BecomePartnerPage() {
   };
 
   const onPayPalApprove = async (data: any) => {
-    await fetch('/api/payment/paypal-capture', {
+    const res = await fetch('/api/payment/paypal-capture', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId: data.orderID }),
+      body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
     });
-    await handlePostPayment();
+    const captureData = await res.json().catch(() => ({}));
+    if (!res.ok || !captureData?.success) {
+      throw new Error(captureData?.error || 'Payment capture failed');
+    }
+    await handlePostPayment(true);
   };
 
   // Form submit

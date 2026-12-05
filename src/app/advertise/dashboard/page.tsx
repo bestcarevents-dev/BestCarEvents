@@ -324,13 +324,13 @@ export default function PartnerDashboard() {
       const res = await fetch('/api/payment/paypal-capture', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: data.orderID }),
+        body: JSON.stringify({ orderId: data.orderID, email: currentUser?.email }),
       });
       
       const captureData = await res.json();
       if (captureData.success) {
         // Update Firestore
-        await handlePostPayment();
+        await handlePostPayment(true);
         toast({
           title: "Payment Successful!",
           description: `You have successfully purchased ${paymentModal?.name}.`,
@@ -389,11 +389,11 @@ export default function PartnerDashboard() {
   }
 
   // Add handlePostPayment to update Firestore after payment
-  const handlePostPayment = async () => {
+  const handlePostPayment = async (creditedByServer: boolean = false) => {
     if (paymentModal?.type === 'category' && paymentModal.key) {
       const db = getFirestore(app);
       const userRef = doc(db, "users", currentUser.uid);
-      await updateDoc(userRef, {
+      if (!creditedByServer) await updateDoc(userRef, {
         [paymentModal.key]: (userDoc?.[paymentModal.key] || 0) + 1
       });
       setUserDoc({ ...userDoc, [paymentModal.key]: (userDoc?.[paymentModal.key] || 0) + 1 });
@@ -401,10 +401,10 @@ export default function PartnerDashboard() {
       const db = getFirestore(app);
       const userRef = doc(db, "users", currentUser.uid);
       if (paymentModal.name === 'Gold Package') {
-        await updateDoc(userRef, { goldPackage: (userDoc?.goldPackage || 0) + 1 });
+        if (!creditedByServer) await updateDoc(userRef, { goldPackage: (userDoc?.goldPackage || 0) + 1 });
         setUserDoc({ ...userDoc, goldPackage: (userDoc?.goldPackage || 0) + 1 });
       } else if (paymentModal.name === 'Silver Package') {
-        await updateDoc(userRef, { silverPackage: (userDoc?.silverPackage || 0) + 1 });
+        if (!creditedByServer) await updateDoc(userRef, { silverPackage: (userDoc?.silverPackage || 0) + 1 });
         setUserDoc({ ...userDoc, silverPackage: (userDoc?.silverPackage || 0) + 1 });
       }
     }

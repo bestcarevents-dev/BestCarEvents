@@ -2,6 +2,7 @@
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { getFirestore, collection, getDocs } from "firebase/firestore";
 import { app } from "@/lib/firebase";
+import { isFeatureActive } from "@/lib/listingCredits";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import FeaturedPlaceholderCard from "@/components/FeaturedPlaceholderCard";
 import { Button } from "@/components/ui/button";
@@ -149,8 +150,8 @@ function CarHotelsPageContent() {
   }, [hotels, searchQuery, selectedCity, selectedState, selectedStorageType, selectedFeature, sortBy]);
 
   // Separate featured and regular hotels
-  const featuredHotels = filteredAndSortedHotels.filter(hotel => hotel.featured === true);
-  const regularHotels = filteredAndSortedHotels.filter(hotel => hotel.featured !== true);
+  const featuredHotels = filteredAndSortedHotels.filter(hotel => isFeatureActive(hotel));
+  const regularHotels = filteredAndSortedHotels.filter(hotel => !isFeatureActive(hotel));
 
   // Pagination logic
   const totalPages = Math.ceil(regularHotels.length / hotelsPerPage);
