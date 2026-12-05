@@ -1,0 +1,63 @@
+rules_version = '2';
+
+// BestCarEvents Storage rules. Every upload in the site uses a new
+// timestamped file name, so users only ever need to *create* files.
+// Overwriting and deleting is admin-only.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('userType', '') == 'admin';
+    }
+    // Only brand-new files; never overwrite an existing object.
+    function isNew() { return resource == null; }
+    function isImage(maxMb) {
+      return request.resource.contentType.matches('image/.*')
+        && request.resource.size < maxMb * 1024 * 1024;
+    }
+    function isVideo(maxMb) {
+      return request.resource.contentType.matches('video/.*')
+        && request.resource.size < maxMb * 1024 * 1024;
+    }
+
+    // Everything is publicly readable (images shown on the site); admins can do anything.
+    match /{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Submission forms that work without logging in
+    match /{folder}/{file} {
+      allow create: if isNew() && folder in ['car_images', 'auction_venues', 'club_logos', 'hotel_images'] && isImage(20);
+    }
+    match /car_videos/{file} {
+      allow create: if isNew() && isVideo(500);
+    }
+
+    // Signed-in uploads
+    match /{folder}/{file} {
+      allow create: if isNew() && signedIn()
+        && folder in ['partner_ads', 'partner_logos', 'event_images', 'forum-images']
+        && isImage(20);
+    }
+    match /users/{uid}/{file} {
+      allow create: if isNew() && signedIn() && request.auth.uid == uid && isImage(10);
+    }
+    match /newsletter_images/{uid}/{file} {
+      allow create: if isNew() && signedIn() && request.auth.uid == uid && isImage(20);
+    }
+    match /others/{uid}/{file} {
+      allow create: if isNew() && signedIn() && request.auth.uid == uid && isImage(20);
+    }
+    // Owner edit dialogs for existing listings
+    match /{col}/{docId}/{file} {
+      allow create: if isNew() && signedIn() && col in ['events', 'clubs', 'hotels'] && isImage(20)
+        && firestore.exists(/databases/(default)/documents/$(col)/$(docId))
+        && firestore.get(/databases/(default)/documents/$(col)/$(docId)).data.get('uploadedByUserId', '') == request.auth.uid;
+    }
+  }
+}
